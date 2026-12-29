@@ -19,6 +19,9 @@ public class UIManager : MonoBehaviour
     void Start()
     {
         Application.runInBackground = true;
+        playersText.resizeTextForBestFit = true;
+        playersText.resizeTextMinSize = 12;
+        playersText.resizeTextMaxSize = 17;
         hostButton.onClick.AddListener(StartHost);
         clientButton.onClick.AddListener(StartClient);
         colorButton.onClick.AddListener(ChangeColor);
@@ -57,7 +60,7 @@ public class UIManager : MonoBehaviour
         int total = 0;
         foreach (NetworkObject obj in net.SpawnManager.SpawnedObjectsList)
             if (obj.IsPlayerObject) total++;
-        playersText.text = $"Jugadores: {total}     ·     WASD o flechas";
+        playersText.text = $"Jugadores: {total} · WASD o flechas · Shift: precisión";
 
     }
 
