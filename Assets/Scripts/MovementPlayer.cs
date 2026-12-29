@@ -17,6 +17,8 @@ public class MovementPlayer : NetworkBehaviour
     private MaterialPropertyBlock block;
     private Vector3 serverInput;
     private double lastInput;
+    private bool precision;
+    private const float PrecisionRatio = 0.4f;
     private double lastColor = -1;
     private Color previousColor = Color.clear;
     private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
@@ -41,10 +43,12 @@ public class MovementPlayer : NetworkBehaviour
         }
     }
 
-    private static Vector3 ReadMovement()
+    private static Vector3 ReadMovement(out bool slow)
     {
+        slow = false;
         Keyboard keyboard = Keyboard.current;
         if (keyboard == null || !Application.isFocused) return Vector3.zero;
+        slow = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
         float x = 0f;
         float z = 0f;
         if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) x--;
@@ -59,14 +63,22 @@ public class MovementPlayer : NetworkBehaviour
         if (!IsSpawned) return;
         if (IsOwner)
         {
-            Vector3 input = ReadMovement();
-            MoveRequestRpc(Vector3.ClampMagnitude(input, 1f));
+            Vector3 input = ReadMovement(out bool slow);
+            MoveRequestRpc(Vector3.ClampMagnitude(input, 1f), slow);
         }
         if (!IsServer) return;
-        if (Time.unscaledTimeAsDouble - lastInput > 0.25) serverInput = Vector3.zero;
-        body.AddForce(serverInput * moveForce, ForceMode.Force);
+        if (Time.unscaledTimeAsDouble - lastInput > 0.25)
+        {
+            serverInput = Vector3.zero;
+            precision = false;
+        }
+        // El servidor decide el límite. Se aplica sobre el plano, sin frenar la caída.
+        float speed = precision ? maxSpeed * PrecisionRatio : maxSpeed;
         Vector3 velocity = body.linearVelocity;
-        Vector3 horizontal = Vector3.ClampMagnitude(new Vector3(velocity.x, 0, velocity.z), maxSpeed);
+        // Integramos el impulso de control antes de limitarlo en este mismo paso físico.
+        Vector3 horizontal = new Vector3(velocity.x, 0f, velocity.z);
+        horizontal += serverInput * (moveForce * Time.fixedDeltaTime / body.mass);
+        horizontal = Vector3.ClampMagnitude(horizontal, speed);
         body.linearVelocity = new Vector3(horizontal.x, velocity.y, horizontal.z);
         // Respawn de prueba; mejora propuesta, no requisito del botón Color.
         if (body.position.y < -8f)
@@ -78,11 +90,12 @@ public class MovementPlayer : NetworkBehaviour
     }
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
-    private void MoveRequestRpc(Vector3 input, RpcParams rpc = default)
+    private void MoveRequestRpc(Vector3 input, bool slow, RpcParams rpc = default)
     {
         if (rpc.Receive.SenderClientId != OwnerClientId) return;
         if (!float.IsFinite(input.x) || !float.IsFinite(input.z)) return;
         serverInput = Vector3.ClampMagnitude(new Vector3(input.x, 0, input.z), 1f);
+        precision = slow;
         lastInput = Time.unscaledTimeAsDouble;
     }
 
